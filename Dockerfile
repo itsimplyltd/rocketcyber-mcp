@@ -62,14 +62,15 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 
 # 0.0.0.0 is the in-container bind. Startup still refuses to listen without a
 # real CONDUIT_S2S_SECRET. MCP_ALLOW_INSECURE_DEV=1 forces 127.0.0.1 even if
-# this host is set. AUTH_MODE=gateway never falls back to image env credentials.
+# this host is set.
 ENV NODE_ENV=production
 ENV LOG_LEVEL=info
 ENV LOG_FORMAT=json
 ENV MCP_TRANSPORT=http
 ENV MCP_HTTP_PORT=8080
 ENV MCP_HTTP_HOST=0.0.0.0
-ENV AUTH_MODE=gateway
+# Kept at env (the fork's existing default). Deployments set AUTH_MODE explicitly.
+ENV AUTH_MODE=env
 
 # Define volume for logs
 VOLUME ["/app/logs"]
