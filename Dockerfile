@@ -13,11 +13,12 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# GitHub Packages auth for @wyre-technology scoped packages. Operators supply a
+# GitHub Packages auth for @wyre-ai scoped packages. Operators supply a
 # GitHub PAT (read:packages) as the GITHUB_TOKEN build arg; the temp .npmrc is
 # removed after install so the token never lands in an image layer.
 # (--ignore-scripts prevents 'prepare' from running before source is copied)
-RUN echo "@wyre-technology:registry=https://npm.pkg.github.com" > .npmrc && \
+RUN echo "@wyre-ai:registry=https://npm.pkg.github.com" > .npmrc && \
+    echo "@wyre-technology:registry=https://npm.pkg.github.com" >> .npmrc && \
     echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc && \
     npm ci --ignore-scripts && \
     rm -f .npmrc
@@ -59,14 +60,16 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1
 
-# Set environment variables
+# 0.0.0.0 is the in-container bind. Startup still refuses to listen without a
+# real CONDUIT_S2S_SECRET. MCP_ALLOW_INSECURE_DEV=1 forces 127.0.0.1 even if
+# this host is set.
 ENV NODE_ENV=production
 ENV LOG_LEVEL=info
 ENV LOG_FORMAT=json
 ENV MCP_TRANSPORT=http
 ENV MCP_HTTP_PORT=8080
 ENV MCP_HTTP_HOST=0.0.0.0
-# Default to env mode for backward compatibility; set to 'gateway' for hosted deployment
+# Kept at env (the fork's existing default). Deployments set AUTH_MODE explicitly.
 ENV AUTH_MODE=env
 
 # Define volume for logs

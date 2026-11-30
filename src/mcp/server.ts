@@ -1,4 +1,5 @@
 import { createServer, IncomingMessage, ServerResponse, Server as HttpServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -215,7 +216,11 @@ export class RocketCyberMcpServer {
    * clients (via the gateway) never hit "Server already initialized".
    */
   private async startHttpTransport(): Promise<void> {
-    const port = this.envConfig?.transport?.port || 8080;
+    // Port 0 is a real bind (ephemeral). `||` would turn it into 8080.
+    const configuredPort = this.envConfig?.transport?.port;
+    const port = typeof configuredPort === 'number' && Number.isFinite(configuredPort)
+      ? configuredPort
+      : 8080;
     const host = this.envConfig?.transport?.host || '0.0.0.0';
     const isGatewayMode = this.envConfig?.auth?.mode === 'gateway';
 
@@ -352,7 +357,8 @@ export class RocketCyberMcpServer {
       );
     });
 
-    await new Promise<void>((resolve) => {
+    await new Promise<void>((resolve, reject) => {
+      this.httpServer!.once('error', reject);
       this.httpServer!.listen(port, host, () => {
         this.logger.info(`RocketCyber MCP Server listening on http://${host}:${port}/mcp`);
         this.logger.info(`Health check available at http://${host}:${port}/health`);
@@ -365,6 +371,13 @@ export class RocketCyberMcpServer {
   private extractGatewayCredentials(req: IncomingMessage): GatewayCredentials {
     const headers = req.headers as Record<string, string | string[] | undefined>;
     return parseCredentialsFromHeaders(headers);
+  }
+
+  /** Bound HTTP address after a successful HTTP start. */
+  getHttpAddress(): AddressInfo | null {
+    const address = this.httpServer?.address();
+    if (!address || typeof address === 'string') return null;
+    return address;
   }
 
   async stop(): Promise<void> {

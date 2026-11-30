@@ -35,16 +35,16 @@
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@wyre-technology/node-rocketcyber": "1.1.2",
     "winston": "^3.11.0",
-    "zod": "^4.4.3"
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/git": "^11.0.1",
-    "@types/node": "^26.2.0",
+    "@types/node": "^26.6.4",
     "semantic-release": "^25.0.9",
-    "tsx": "^4.23.12",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^5.0.3"
   },
   "engines": {
     "node": ">=20.0.0"
