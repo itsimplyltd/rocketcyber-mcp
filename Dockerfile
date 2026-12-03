@@ -34,6 +34,8 @@ RUN npm prune --omit=dev && npm cache clean --force
 
 # Production stage
 FROM node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64c74f80497af48797 AS production
+# Pick up Alpine security fixes published after the pinned base image was built.
+RUN apk -U upgrade --no-cache
 
 # Create a non-root user for security
 RUN addgroup -g 1001 -S rocketcyber && \
