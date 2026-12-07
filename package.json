@@ -33,7 +33,7 @@
   "license": "Apache-2.0",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",
-    "@wyre-technology/node-rocketcyber": "1.1.2",
+    "@wyre-technology/node-rocketcyber": "file:vendor/wyre/wyre-technology-node-rocketcyber-1.1.2.tgz",
     "winston": "^3.11.0",
     "zod": "^4.6.5"
   },
@@ -45,6 +45,9 @@
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "vitest": "^5.0.3"
+  },
+  "overrides": {
+    "@wyre-technology/node-rocketcyber": "file:vendor/wyre/wyre-technology-node-rocketcyber-1.1.2.tgz"
   },
   "engines": {
     "node": ">=20.0.0"

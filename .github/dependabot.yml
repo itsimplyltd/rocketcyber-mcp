@@ -7,24 +7,12 @@
 # since those can carry behavioural breaking changes a green test suite misses.
 version: 2
 
-# @wyre-ai/* packages are hosted on GitHub Packages (npm.pkg.github.com),
-# which has no anonymous read. Without this, Dependabot's own version-resolution
-# job for the root npm group (the one that touches this repo's own
-# @wyre-ai/node-<vendor> dependency) fails with
-# private_source_authentication_failure -- it can update every OTHER dependency
-# fine, just not this one. GHPKG_READ_TOKEN is an existing org-level Dependabot
-# secret (created 2026-06-05); this just wires it in. See task_1783631373373.
-registries:
-  npm-github:
-    type: npm-registry
-    url: https://npm.pkg.github.com
-    token: ${{secrets.GHPKG_READ_TOKEN}}
+# @wyre-* packages are vendored under vendor/wyre/ (no registry, no token), so
+# Dependabot does not manage them; they are updated by hand with a new vendored tarball.
 
 updates:
   - package-ecosystem: "npm"
     directory: "/"
-    registries:
-      - npm-github
     schedule:
       interval: "weekly"
       day: "monday"
@@ -46,6 +34,8 @@ updates:
     # Production MAJORS are intentionally NOT grouped → individual PRs, held for
     # human review (never auto-merged).
     ignore:
+      - dependency-name: "@wyre-technology/*"
+      - dependency-name: "@wyre-ai/*"
       # typescript 7.x breaks this fleet's toolchain: DTS emit (tsup/rollup-plugin-dts
       # TS5101 baseUrl-deprecated-as-error), and typescript-eslint (still <6.1.0 as of
       # 8.66.0, no TS7 support yet). Has broken main 3x on some repos because Dependabot
