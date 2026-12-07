@@ -13,22 +13,9 @@ MCP (Model Context Protocol) server for the [RocketCyber](https://www.rocketcybe
 
 ## One-Click Deployment
 
-> [!IMPORTANT]
-> **Before you click:** this server depends on `@wyre-ai/node-rocketcyber`,
-> which is hosted on the **GitHub Packages** npm registry. GitHub Packages has no
-> anonymous access — even though the package is public, every `npm install` needs a
-> token. The cloud builder runs `npm install` for you, so you must give it one, or
-> the build fails with `npm error 401 Unauthorized ... npm.pkg.github.com`.
->
-> 1. Create a GitHub **Personal Access Token** with the `read:packages` scope
->    ([classic token](https://github.com/settings/tokens/new?scopes=read:packages&description=rocketcyber-mcp%20deploy)).
->    Any GitHub account works — you do **not** need to be a member of the
->    `WYRE-AI` org to read its public packages.
-> 2. Add it as a build variable when prompted by the deploy flow:
->    - **Cloudflare Workers** → set a build variable named **`NODE_AUTH_TOKEN`** to your PAT
->      (Workers → Settings → Build → Variables and Secrets).
->    - **DigitalOcean App Platform** → set an encrypted env var named **`GITHUB_TOKEN`**
->      with scope **Build Time** to your PAT (the Dockerfile reads it for the install).
+> [!NOTE]
+> The `@wyre-technology/node-rocketcyber` dependency is vendored in this repository
+> (`vendor/wyre/`), so the cloud builder installs it with no registry token.
 
 [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/WYRE-AI/rocketcyber-mcp/tree/main)
 
@@ -36,20 +23,13 @@ MCP (Model Context Protocol) server for the [RocketCyber](https://www.rocketcybe
 
 ## Installation
 
-This project depends on `@wyre-ai/node-rocketcyber`, published to the
-**GitHub Packages** npm registry, which requires a token even for public packages.
-Authenticate once, then install:
+The `@wyre-technology/node-rocketcyber` dependency is vendored in `vendor/wyre/`
+(see `vendor/wyre/manifest.json`), so no registry token is needed:
 
 ```bash
-# Authenticate npm to GitHub Packages (token needs the read:packages scope)
-export NODE_AUTH_TOKEN=$(gh auth token)   # or a PAT with read:packages
-
-npm install
+npm ci --ignore-scripts
 npm run build
 ```
-
-The repo's `.npmrc` already points the `@wyre-ai` scope at GitHub Packages and
-reads the token from `NODE_AUTH_TOKEN`, so no further config is needed.
 
 ## Configuration
 
@@ -128,7 +108,7 @@ MCP_TRANSPORT=http MCP_ALLOW_INSECURE_DEV=1 npm start
 The image listens on `0.0.0.0` inside the container (`MCP_HTTP_HOST`) and defaults to `AUTH_MODE=gateway`. Publish the port on loopback and pass a real S2S secret. In gateway mode, RocketCyber credentials arrive on each request as headers; they are not read from the environment.
 
 ```bash
-docker build -t rocketcyber-mcp --build-arg GITHUB_TOKEN="$GITHUB_TOKEN" .
+docker build -t rocketcyber-mcp .
 docker run \
   -e CONDUIT_S2S_SECRET="$CONDUIT_S2S_SECRET" \
   -p 127.0.0.1:8080:8080 \
@@ -138,7 +118,7 @@ docker run \
 Compose refuses to start when `CONDUIT_S2S_SECRET` is unset. The gateway service sets `AUTH_MODE=gateway`, does not inject `ROCKETCYBER_API_KEY`, and publishes `127.0.0.1:8080:8080`:
 
 ```bash
-CONDUIT_S2S_SECRET="$CONDUIT_S2S_SECRET" GITHUB_TOKEN="$GITHUB_TOKEN" docker compose up
+CONDUIT_S2S_SECRET="$CONDUIT_S2S_SECRET" docker compose up
 ```
 
 Single-tenant HTTP (`AUTH_MODE=env`) still requires the S2S secret, then uses `ROCKETCYBER_API_KEY`. It is separate from the gateway Compose service above.

@@ -5,23 +5,16 @@ FROM node:26.12.1-alpine@sha256:40cd011b55415bc894e45b02fdd5a5dfde056921b7d23a64
 ARG VERSION="unknown"
 ARG COMMIT_SHA="unknown"
 ARG BUILD_DATE="unknown"
-ARG GITHUB_TOKEN
 
 # Set working directory
 WORKDIR /app
 
-# Copy package files
-COPY package*.json ./
-
-# GitHub Packages auth for @wyre-ai scoped packages. Operators supply a
-# GitHub PAT (read:packages) as the GITHUB_TOKEN build arg; the temp .npmrc is
-# removed after install so the token never lands in an image layer.
+# Copy package files, the fail-closed .npmrc and the vendored @wyre-* tarballs
+# (vendor/wyre/), so npm ci needs no registry access or token.
 # (--ignore-scripts prevents 'prepare' from running before source is copied)
-RUN echo "@wyre-ai:registry=https://npm.pkg.github.com" > .npmrc && \
-    echo "@wyre-technology:registry=https://npm.pkg.github.com" >> .npmrc && \
-    echo "//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}" >> .npmrc && \
-    npm ci --ignore-scripts && \
-    rm -f .npmrc
+COPY package*.json .npmrc ./
+COPY vendor/ ./vendor/
+RUN npm ci --ignore-scripts
 
 # Copy source code
 COPY . .
@@ -29,7 +22,7 @@ COPY . .
 # Build the application
 RUN npm run build
 
-# Prune dev dependencies while auth is still available
+# Prune dev dependencies
 RUN npm prune --omit=dev && npm cache clean --force
 
 # Production stage

@@ -42,24 +42,13 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '26'
-      # @wyre-* packages need a token even to read metadata. Same arrangement as itsl-gate.yml:
-      # WYRE_PACKAGES_TOKEN (read:packages PAT) via NODE_AUTH_TOKEN, never written to disk.
-      - name: Configure npm for GitHub Packages
-        run: |
-          printf '%s\n' '@wyre-ai:registry=https://npm.pkg.github.com' '@wyre-technology:registry=https://npm.pkg.github.com' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/wyre.npmrc"
-          echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/wyre.npmrc" >> "$GITHUB_ENV"
+      # @wyre-* packages are vendored (vendor/wyre/); no registry token is needed.
       - name: npm ci
         run: npm ci --ignore-scripts
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
       - name: npm audit (runtime deps, moderate and above)
         run: npm audit --omit=dev --audit-level=moderate
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
       - name: npm audit signatures
-        run: npm audit signatures
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
+        run: npm audit signatures --@wyre-technology:registry=https://registry.npmjs.org/ --@wyre-ai:registry=https://registry.npmjs.org/
 
   image-scan:
     name: image-scan
@@ -81,11 +70,6 @@ jobs:
           load: true
           provenance: false
           tags: itsl-image-scan:daily
-          # The Dockerfile reads ARG GITHUB_TOKEN to write its own .npmrc, so a build-arg is the
-          # only way in. Same arrangement as itsl-docker-build.yml: Actions masks the value, and the
-          # image is never pushed or exported (load: true keeps it in the runner local daemon).
-          build-args: |
-            GITHUB_TOKEN=${{ secrets.WYRE_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
       - name: Trivy scan (base OS packages, HIGH and CRITICAL, fixable only)
         run: |
           set -euo pipefail

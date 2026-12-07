@@ -1,7 +1,8 @@
 # IT Simply gate (the IT Simply CI standard, 2026-11-12): one workflow, and its
 # final job `gate` is the only required status check. `gate` passes only if every
 # job below succeeded: checks (registry signatures, runtime audit, build, tests),
-# gitleaks (full-history secret scan) and docker-build (image builds and boots).
+# gitleaks (full-history secret scan), wyre-vendor-integrity (vendored @wyre-*
+# tarballs match manifest and lockfile) and docker-build (image builds and boots).
 # Separate from upstream's CI files, which are not touched.
 # Actions pinned by full commit SHA:
 #   actions/checkout              v7.0.1  3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -9,11 +10,8 @@
 #   docker/setup-buildx-action    v4.4.1  f87e5991a6d7451dcb8d9637bfbc97413f497069
 #   docker/build-push-action      v7.4.0  c3c9e263c25d99ce0380d002d59b67737d91b0dc
 #
-# @wyre-* dependencies live on WYRE-AI's GitHub Packages registry, which needs
-# a token even to read. secrets.WYRE_PACKAGES_TOKEN is a classic PAT with
-# read:packages only: this repo's GITHUB_TOKEN cannot read another org's
-# packages (see MCP-Gateway supply-chain-weekly.yml). The token is given only
-# to the registry steps, never to build or test, and is never written to disk.
+# @wyre-* dependencies are vendored (vendor/wyre/, checked by wyre-vendor-integrity);
+# .npmrc fails closed for those scopes, so installs need no token.
 
 name: ITSL gate
 
@@ -43,22 +41,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - name: Configure npm for GitHub Packages
-        run: |
-          printf '%s\n' '@wyre-ai:registry=https://npm.pkg.github.com' '@wyre-technology:registry=https://npm.pkg.github.com' '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' > "$RUNNER_TEMP/wyre.npmrc"
-          echo "NPM_CONFIG_USERCONFIG=$RUNNER_TEMP/wyre.npmrc" >> "$GITHUB_ENV"
       - name: npm ci
         run: npm ci --ignore-scripts
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
       - name: npm audit signatures
-        run: npm audit signatures
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
+        run: npm audit signatures --@wyre-technology:registry=https://registry.npmjs.org/ --@wyre-ai:registry=https://registry.npmjs.org/
       - name: npm audit (runtime, high+)
         run: npm audit --omit=dev --audit-level=high
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.WYRE_PACKAGES_TOKEN }}
       - name: Build
         run: npm run build
       - name: Test
@@ -90,6 +78,76 @@ jobs:
       - name: gitleaks (full history)
         run: '"$RUNNER_TEMP/gitleaks/gitleaks" git --redact --no-banner --exit-code 1'
 
+  # Vendored @wyre-* tarballs (vendor/wyre/): lockfile must point only at them, and
+  # their sha512 must agree between the file, the manifest and the lockfile. The
+  # tarball contents are secret-scanned only when a PR changes vendor/wyre/.
+  wyre-vendor-integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GITLEAKS_VERSION: '8.30.1'
+      GITLEAKS_SHA256: '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Lockfile and manifest integrity
+        run: |
+          set -euo pipefail
+          fail=0
+          # Every @wyre-* lockfile entry must resolve to a vendored file.
+          bad=$(jq -r '.packages | to_entries[] | select(.key | test("(^|/)@wyre-")) | select((.value.resolved // "") | startswith("file:vendor/wyre/") | not) | .key + " resolved=" + (.value.resolved // "MISSING")' package-lock.json)
+          if [ -n "$bad" ]; then echo "::error::@wyre-* lockfile entries not resolved from file:vendor/wyre/:"; echo "$bad"; fail=1; fi
+          # Each manifest package: file exists, sha512 matches manifest and lockfile.
+          n=$(jq '.packages | length' vendor/wyre/manifest.json)
+          for i in $(seq 0 $((n - 1))); do
+            name=$(jq -r ".packages[$i].name" vendor/wyre/manifest.json)
+            tarball=$(jq -r ".packages[$i].tarball" vendor/wyre/manifest.json)
+            want=$(jq -r ".packages[$i].integrity" vendor/wyre/manifest.json)
+            if [ ! -f "$tarball" ]; then echo "::error::$name: tarball $tarball missing"; fail=1; continue; fi
+            got="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 -w0)"
+            lock=$(jq -r --arg k "node_modules/$name" '.packages[$k].integrity // "MISSING"' package-lock.json)
+            echo "$name: file=$got"
+            if [ "$got" != "$want" ]; then echo "::error::$name: file integrity differs from manifest ($want)"; fail=1; fi
+            if [ "$got" != "$lock" ]; then echo "::error::$name: file integrity differs from lockfile ($lock)"; fail=1; fi
+          done
+          exit $fail
+      - name: Detect changes under vendor/wyre/
+        id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ] && git diff --quiet "$BASE_SHA" HEAD -- vendor/wyre/; then
+            echo "touched=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "touched=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Download gitleaks and verify its SHA-256
+        if: steps.changed.outputs.touched == 'true'
+        run: |
+          set -euo pipefail
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${tarball}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum --check --strict -
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP/gitleaks" gitleaks
+      - name: gitleaks over unpacked vendored tarballs
+        if: steps.changed.outputs.touched == 'true'
+        run: |
+          set -euo pipefail
+          for t in vendor/wyre/*.tgz; do
+            dir=$(mktemp -d)
+            tar -xzf "$t" -C "$dir"
+            echo "Scanning $t"
+            "$RUNNER_TEMP/gitleaks/gitleaks" dir "$dir" --redact --exit-code 1 --ignore-gitleaks-allow --no-banner
+          done
+
   # Build only, never pushed: push: false, no registry login, no publish credentials.
   # AUTH_MODE=gateway means the server takes credentials per request, so it boots with no vendor secrets. HTTP startup also refuses to boot without CONDUIT_S2S_SECRET, so the smoke test generates a throwaway one.
   docker-build:
@@ -111,14 +169,6 @@ jobs:
           load: true
           provenance: false
           tags: itsl-docker-build:pr
-          # The Dockerfile reads ARG GITHUB_TOKEN to write its own .npmrc, so a build-arg is the
-          # only way in. Actions masks the value in logs, and the image is never pushed or exported
-          # (load: true keeps it in the runner local daemon), so the token cannot leave this job.
-          # WYRE_PACKAGES_TOKEN is the org secret the checks job uses; the GITHUB_TOKEN fallback is for
-          # Dependabot and fork PRs, which get no org secrets (the upstream release workflow also
-          # uses GITHUB_TOKEN here).
-          build-args: |
-            GITHUB_TOKEN=${{ secrets.WYRE_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
       - name: Smoke test (container stays up and /health answers)
         run: |
           set -euo pipefail
@@ -144,7 +194,7 @@ jobs:
 
   gate:
     if: always()
-    needs: [checks, gitleaks, docker-build]
+    needs: [checks, gitleaks, wyre-vendor-integrity, docker-build]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "packages": [
+    {
+      "name": "@wyre-technology/node-rocketcyber",
+      "version": "1.1.2",
+      "upstreamRepo": "WYRE-AI/node-rocketcyber",
+      "tag": "v1.1.2",
+      "commit": "e8f82d4e6e696904706ce6ad11c7e917729582b9",
+      "license": "Apache-2.0",
+      "tarball": "vendor/wyre/wyre-technology-node-rocketcyber-1.1.2.tgz",
+      "integrity": "sha512-VfUdN+rNZrgJO8mCQw5b8qtTvdes3t9TX77XD0s21PnjjMOoeF7+6vcOk59Z6zHMKslqyV4/+6vjC/CE7pVLNQ==",
+      "build": {
+        "runUrl": "https://github.com/itsimplyltd/ops/actions/runs/47795138313",
+        "node": "26.13.1",
+        "npm": "11.20.0",
+        "command": "npm ci --ignore-scripts && npm run build && npm pack --ignore-scripts"
+      }
+    }
+  ]
+}
