@@ -79,6 +79,23 @@ function applyResponseBudget(
   };
 }
 
+/**
+ * Keep only the arguments a tool declares in its inputSchema. The library turns
+ * every key it is given into a query parameter, so anything undeclared is
+ * dropped here rather than forwarded.
+ */
+export function pickDeclaredArgs(name: string, args: unknown): Record<string, any> {
+  const tool = TOOL_DEFINITIONS.find((t) => t.name === name);
+  const declared = new Set(Object.keys(tool?.inputSchema.properties ?? {}));
+  const out: Record<string, any> = {};
+  if (args && typeof args === 'object' && !Array.isArray(args)) {
+    for (const key of Object.keys(args)) {
+      if (declared.has(key)) out[key] = (args as Record<string, any>)[key];
+    }
+  }
+  return out;
+}
+
 export class RocketCyberToolHandler {
   private service: RocketCyberService;
   private logger: Logger;
@@ -167,7 +184,7 @@ export class RocketCyberToolHandler {
       const handler = this.getDispatchTable().get(name);
       if (!handler) throw new Error(`Unknown tool: ${name}`);
 
-      const { result, message } = await handler(args);
+      const { result, message } = await handler(pickDeclaredArgs(name, args));
       const responseText = wrapUntrustedContent(name, JSON.stringify({ message, data: result }));
 
       this.logger.debug(`Successfully executed tool: ${name}`);
