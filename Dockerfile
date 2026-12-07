@@ -14,7 +14,7 @@ WORKDIR /app
 # (--ignore-scripts prevents 'prepare' from running before source is copied)
 COPY package*.json .npmrc ./
 COPY vendor/ ./vendor/
-RUN npm ci --ignore-scripts
+RUN npm ci --ignore-scripts && \n    npm audit signatures --@wyre-technology:registry=https://registry.npmjs.org/ --@wyre-ai:registry=https://registry.npmjs.org/
 
 # Copy source code
 COPY . .
