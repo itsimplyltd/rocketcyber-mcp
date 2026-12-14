@@ -132,6 +132,11 @@ describe('gateway credentials come from the request context', () => {
     expect(() => factory(ctxFor({}))).toThrow(/missing X-RocketCyber-API-Key/);
   });
 
+  it('fails closed in gateway mode when there is no request context', () => {
+    const factory = makeServer().requestFactory();
+    expect(() => factory({} as never)).toThrow(/no request context/);
+  });
+
   it('builds an isolated server per request from that request headers', () => {
     const rc = makeServer();
     const built: Array<string | undefined> = [];

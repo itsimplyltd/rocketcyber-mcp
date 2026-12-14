@@ -130,13 +130,18 @@ export class RocketCyberMcpServer {
    * of the request being served (ctx.requestInfo), never from module scope or
    * an outer closure, so concurrent tenants cannot see each other's
    * credentials. A request without a key is refused rather than falling back
-   * to the operator's env-configured key. stdio has no requestInfo and uses
-   * the env-configured handlers.
+   * to the operator's env-configured key, and so is a gateway-mode call with
+   * no request context at all. Only env mode (including stdio) uses the
+   * env-configured handlers.
    */
   public requestFactory(): McpServerFactory {
     const isGatewayMode = this.envConfig?.auth?.mode === 'gateway';
     return (ctx) => {
-      if (isGatewayMode && ctx.requestInfo) {
+      if (isGatewayMode) {
+        // Fail closed: gateway mode never uses the env-configured handlers.
+        if (!ctx.requestInfo) {
+          throw new Error('Gateway mode: no request context to read credentials from');
+        }
         const credentials = parseCredentialsFromHeaders(
           Object.fromEntries(ctx.requestInfo.headers) as Record<string, string | undefined>,
         );
