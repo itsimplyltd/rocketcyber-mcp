@@ -17,7 +17,8 @@
     "prepare": "npm run build",
     "prebuild": "npm run clean",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "smoke": "node scripts/smoke-dual-era.mjs"
   },
   "keywords": [
     "mcp",
@@ -32,12 +33,14 @@
   "author": "Aaron Sachs",
   "license": "Apache-2.0",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.1",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@wyre-technology/node-rocketcyber": "file:vendor/wyre/wyre-technology-node-rocketcyber-1.1.2.tgz",
     "winston": "^3.11.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/git": "^11.0.1",
     "@types/node": "^26.6.4",

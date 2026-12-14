@@ -1,5 +1,26 @@
 ## [Unreleased]
 
+### Changed
+
+- **Migrated to MCP SDK v2 (`@modelcontextprotocol/server` 2.x and `@modelcontextprotocol/node` 2.x), serving both protocol eras.**
+  claude.ai now opens connections with `server/discover` under protocol `2026-07-28`; the v1 SDK
+  rejected that with HTTP 400 "Unsupported protocol version". One shared server factory now backs
+  `createMcpHandler(factory, { legacy: 'stateless' })` (HTTP) and `serveStdio` (stdio), so 2026-07-28
+  clients are served natively and 2025-era clients (Copilot Studio, older Claude) keep working.
+  The S2S verification wrapper still runs in front of the handler, unchanged. Gateway credentials
+  (`X-RocketCyber-API-Key`, `X-RocketCyber-Region`) are read per request from the handler context
+  inside the factory.
+- **Wire-visible change for 2025-era clients:** successful POST responses are now single-message
+  `text/event-stream` frames instead of a plain `application/json` body, and GET/DELETE on `/mcp`
+  answer 405 from inside the SDK. cred-router already parses both.
+- Added `scripts/smoke-dual-era.mjs` (`npm run smoke`), run in the gate's `checks` job: a 2025-era
+  `initialize` flow and a v2 client session must list the same tools.
+
+### Removed
+
+- `src/worker.ts`, its tests and `wrangler.json`: the unused Cloudflare Workers entry (already excluded
+  from the build; only the container is deployed), and the README deploy button for it.
+
 ### Fixed
 
 - **The HTTP transport no longer exits on a malformed request (WYREAI-741).** The request

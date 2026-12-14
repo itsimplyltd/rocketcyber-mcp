@@ -1,17 +1,15 @@
 import { createServer, IncomingMessage, ServerResponse, Server as HttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Server } from '@modelcontextprotocol/sdk/server/index.js';
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import {
-  CallToolRequestSchema,
-  ErrorCode,
-  ListResourcesRequestSchema,
-  ListToolsRequestSchema,
-  McpError,
-  ReadResourceRequestSchema,
-} from '@modelcontextprotocol/sdk/types.js';
+  createMcpHandler,
+  Server,
+  ProtocolError,
+  ProtocolErrorCode,
+  type McpHttpHandler,
+  type McpServerFactory,
+} from '@modelcontextprotocol/server';
+import { serveStdio, type StdioServerHandle } from '@modelcontextprotocol/server/stdio';
+import { toNodeHandler } from '@modelcontextprotocol/node';
 
 import { RocketCyberService } from '../services/rocketcyber.service.js';
 import { Logger } from '../utils/logger.js';
@@ -48,7 +46,6 @@ const reportLimiter = new ReportRateLimiter();
 const failureLimiter = new ReportRateLimiter();
 
 export class RocketCyberMcpServer {
-  private server: Server;
   private config: McpServerConfig;
   private rcService: RocketCyberService;
   private resourceHandler: RocketCyberResourceHandler;
@@ -56,6 +53,8 @@ export class RocketCyberMcpServer {
   private logger: Logger;
   private envConfig: EnvironmentConfig | undefined;
   private httpServer?: HttpServer;
+  private mcpHandler?: McpHttpHandler;
+  private stdioHandle?: StdioServerHandle;
 
   constructor(config: McpServerConfig, logger: Logger, envConfig?: EnvironmentConfig) {
     this.logger = logger;
@@ -65,14 +64,11 @@ export class RocketCyberMcpServer {
     this.rcService = new RocketCyberService(config, logger);
     this.resourceHandler = new RocketCyberResourceHandler(this.rcService, logger);
     this.toolHandler = new RocketCyberToolHandler(this.rcService, logger);
-
-    // Create default server (used for stdio mode)
-    this.server = this.createFreshServer();
   }
 
   /**
    * Create a fresh MCP Server with all handlers registered.
-   * Called per-request in HTTP mode so each request gets a clean server.
+   * Called per request (HTTP) or per connection (stdio) by the factory below.
    *
    * In gateway mode, per-request handlers are passed so each request is fully
    * isolated — no shared mutable state between concurrent requests.
@@ -126,21 +122,37 @@ export class RocketCyberMcpServer {
   }
 
   /**
-   * Build a fresh, fully-configured MCP `Server` for a single request.
+   * The server factory shared by every serving entry: createMcpHandler (Node
+   * HTTP, both protocol eras) and serveStdio. One factory means one tool
+   * surface for 2025-era and 2026-07-28 clients.
    *
-   * This is the transport-agnostic seam reused by the Cloudflare Workers
-   * entrypoint (`worker.ts`): the Worker owns its own Web Standard transport
-   * and only needs a ready-to-connect `Server`. When `credentials` are
-   * provided (gateway mode), per-request isolated handlers are built from them;
-   * otherwise the instance's env-configured handlers are used.
+   * In gateway mode the RocketCyber key and region are read from the headers
+   * of the request being served (ctx.requestInfo), never from module scope or
+   * an outer closure, so concurrent tenants cannot see each other's
+   * credentials. A request without a key is refused rather than falling back
+   * to the operator's env-configured key, and so is a gateway-mode call with
+   * no request context at all. Only env mode (including stdio) uses the
+   * env-configured handlers.
    */
-  public createServerForRequest(credentials?: GatewayCredentials): Server {
-    if (credentials?.apiKey) {
-      const { toolHandler, resourceHandler } =
-        this.buildPerRequestHandlers(credentials);
-      return this.createFreshServer(toolHandler, resourceHandler);
-    }
-    return this.createFreshServer();
+  public requestFactory(): McpServerFactory {
+    const isGatewayMode = this.envConfig?.auth?.mode === 'gateway';
+    return (ctx) => {
+      if (isGatewayMode) {
+        // Fail closed: gateway mode never uses the env-configured handlers.
+        if (!ctx.requestInfo) {
+          throw new Error('Gateway mode: no request context to read credentials from');
+        }
+        const credentials = parseCredentialsFromHeaders(
+          Object.fromEntries(ctx.requestInfo.headers) as Record<string, string | undefined>,
+        );
+        if (!credentials.apiKey) {
+          throw new Error('Gateway mode: missing X-RocketCyber-API-Key');
+        }
+        const { toolHandler, resourceHandler } = this.buildPerRequestHandlers(credentials);
+        return this.createFreshServer(toolHandler, resourceHandler);
+      }
+      return this.createFreshServer();
+    };
   }
 
   private setupHandlers(
@@ -150,43 +162,43 @@ export class RocketCyberMcpServer {
   ): void {
     this.logger.info('Setting up MCP request handlers...');
 
-    server.setRequestHandler(ListResourcesRequestSchema, async () => {
+    server.setRequestHandler('resources/list', async () => {
       try {
         const resources = await resourceHandler.listResources();
         return { resources };
       } catch (error) {
         this.logger.error('Failed to list resources:', error);
-        throw new McpError(ErrorCode.InternalError, `Failed to list resources: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        throw new ProtocolError(ProtocolErrorCode.InternalError, `Failed to list resources: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     });
 
-    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    server.setRequestHandler('resources/read', async (request) => {
       try {
         const content = await resourceHandler.readResource(request.params.uri);
         return { contents: [content] };
       } catch (error) {
         this.logger.error(`Failed to read resource ${request.params.uri}:`, error);
-        throw new McpError(ErrorCode.InternalError, `Failed to read resource: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        throw new ProtocolError(ProtocolErrorCode.InternalError, `Failed to read resource: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     });
 
-    server.setRequestHandler(ListToolsRequestSchema, async () => {
+    server.setRequestHandler('tools/list', async () => {
       try {
         const tools = await toolHandler.listTools();
         return { tools };
       } catch (error) {
         this.logger.error('Failed to list tools:', error);
-        throw new McpError(ErrorCode.InternalError, `Failed to list tools: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        throw new ProtocolError(ProtocolErrorCode.InternalError, `Failed to list tools: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     });
 
-    server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    server.setRequestHandler('tools/call', async (request) => {
       try {
         const result = await toolHandler.callTool(request.params.name, request.params.arguments || {});
         return { content: result.content, isError: result.isError };
       } catch (error) {
         this.logger.error(`Failed to call tool ${request.params.name}:`, error);
-        throw new McpError(ErrorCode.InternalError, `Failed to call tool: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        throw new ProtocolError(ProtocolErrorCode.InternalError, `Failed to call tool: ${error instanceof Error ? error.message : 'Unknown error'}`);
       }
     });
 
@@ -205,15 +217,17 @@ export class RocketCyberMcpServer {
   }
 
   private async startStdioTransport(): Promise<void> {
-    const transport = new StdioServerTransport();
-    await this.server.connect(transport);
+    this.stdioHandle = serveStdio(this.requestFactory(), {
+      onerror: (error) => this.logger.error('MCP stdio serving error:', error),
+    });
     this.logger.info('RocketCyber MCP Server connected to stdio transport');
   }
 
   /**
    * Start with HTTP Streamable transport.
-   * Stateless: each request gets a fresh Server + Transport so multiple
-   * clients (via the gateway) never hit "Server already initialized".
+   * Stateless: createMcpHandler builds a fresh Server per request through the
+   * factory, so multiple clients (via the gateway) never share state. It serves
+   * 2026-07-28 traffic natively and 2025-era traffic via `legacy: 'stateless'`.
    */
   private async startHttpTransport(): Promise<void> {
     // Port 0 is a real bind (ephemeral). `||` would turn it into 8080.
@@ -246,6 +260,14 @@ export class RocketCyberMcpServer {
       `v3 header rule ${effectiveMin === 3 ? 'enforced' : 'in report mode'}`,
       { s2sEffectiveMinVersion: effectiveMin, s2sHeaderRule: effectiveMin === 3 ? 'enforced' : 'report' }
     );
+
+    this.mcpHandler = createMcpHandler(this.requestFactory(), {
+      legacy: 'stateless',
+      onerror: (error) => this.logger.error('MCP handler error:', error),
+    });
+    const nodeMcpHandler = toNodeHandler(this.mcpHandler, {
+      onerror: (error) => this.logger.error('MCP node adapter error:', error),
+    });
 
     this.httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
       // Raw target, not a parsed URL: the signed path is exactly what was sent.
@@ -293,23 +315,11 @@ export class RocketCyberMcpServer {
           requireSignedHeaders: REQUIRE_SIGNED_HEADERS,
         },
         async ({ parsedBody }) => {
-          // Only POST is supported in stateless mode
-          if (req.method !== 'POST') {
-            res.writeHead(405, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({
-              jsonrpc: '2.0',
-              error: { code: -32000, message: 'Method not allowed' },
-              id: null,
-            }));
-            return;
-          }
-
-          // In gateway mode, build per-request service + handlers from the
-          // injected credential headers. Each request gets its own isolated
-          // RocketCyberService so concurrent requests for different tenants
-          // never interfere with each other.
-          let perRequestToolHandler: RocketCyberToolHandler | undefined;
-          let perRequestResourceHandler: RocketCyberResourceHandler | undefined;
+          // In gateway mode, require the credential header up front: falling
+          // through to env-configured handlers would serve the operator's
+          // tenant to an unauthenticated caller. The factory re-reads the same
+          // header from ctx.requestInfo to build the per-request,
+          // tenant-isolated service.
           if (isGatewayMode) {
             const credentials = this.extractGatewayCredentials(req);
             if (!credentials.apiKey) {
@@ -322,27 +332,14 @@ export class RocketCyberMcpServer {
               }));
               return;
             }
-            const handlers = this.buildPerRequestHandlers(credentials);
-            perRequestToolHandler = handlers.toolHandler;
-            perRequestResourceHandler = handlers.resourceHandler;
           }
 
-          // Stateless: create fresh server + transport for each request
-          const server = this.createFreshServer(perRequestToolHandler, perRequestResourceHandler);
-          const transport = new StreamableHTTPServerTransport({
-            enableJsonResponse: true,
-          });
-
-          res.on('close', () => {
-            transport.close();
-            server.close();
-          });
-
-          try {
-            await server.connect(transport as unknown as Transport);
-            // The wrapper already consumed the body, so hand the transport the parsed JSON.
-            await transport.handleRequest(req, res, parsedBody);
-          } catch (err) {
+          // Delegate to the dual-era handler. The wrapper already consumed the
+          // body (it hashed those exact bytes), so the parsed value is handed
+          // over. Legacy-era GET/DELETE answer 405 inside the handler.
+          // Cast: the adapter's duck-typed NodeIncomingMessageLike declares
+          // `method?: string`, which node:http's IncomingMessage doesn't satisfy.
+          await nodeMcpHandler(req as unknown as Parameters<typeof nodeMcpHandler>[0], res, parsedBody).catch((err) => {
             this.logger.error('MCP transport error:', err);
             if (!res.headersSent) {
               res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -352,7 +349,7 @@ export class RocketCyberMcpServer {
                 id: null,
               }));
             }
-          }
+          });
         },
       );
     });
@@ -387,7 +384,14 @@ export class RocketCyberMcpServer {
         this.httpServer!.close((err) => err ? reject(err) : resolve());
       });
     }
-    await this.server.close();
+    if (this.mcpHandler) {
+      await this.mcpHandler.close();
+      this.mcpHandler = undefined;
+    }
+    if (this.stdioHandle) {
+      await this.stdioHandle.close();
+      this.stdioHandle = undefined;
+    }
     this.logger.info('RocketCyber MCP Server stopped');
   }
 

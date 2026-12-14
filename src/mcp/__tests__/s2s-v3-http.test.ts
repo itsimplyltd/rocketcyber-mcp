@@ -14,6 +14,16 @@ const realFetch = globalThis.fetch;
 
 type Entry = { level: string; msg: string; meta?: unknown };
 
+/** The SDK answers 2025-era POSTs as a single-message SSE frame; parse that or plain JSON. */
+async function rpc(r: Response): Promise<any> {
+  const text = await r.text();
+  if ((r.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    const data = text.split('\n').filter((l) => l.startsWith('data:')).pop();
+    return JSON.parse((data ?? '').slice(5).trim());
+  }
+  return JSON.parse(text);
+}
+
 const body = JSON.stringify({ jsonrpc: '2.0', method: 'tools/list', id: 1 });
 
 function makeLogger(logs: Entry[]) {
@@ -79,7 +89,7 @@ describe('legacy (v1) at the floor', () => {
     const h = await start();
     const r = await h.post({ 'x-gateway-s2s': signV1(SECRET) });
     expect(r.status).toBe(200);
-    expect((await r.json()).result.tools.length).toBeGreaterThan(0);
+    expect((await rpc(r)).result.tools.length).toBeGreaterThan(0);
   });
 
   it('refuses a missing header, a wrong-secret v1 header and a v2-shaped header', async () => {
