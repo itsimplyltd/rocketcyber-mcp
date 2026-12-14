@@ -37,6 +37,16 @@ describe("marked tools", () => {
     expect(UNTRUSTED_CONTENT_TOOLS.has("rocketcyber_list_events")).toBe(true);
     expect(UNTRUSTED_CONTENT_TOOLS.has("rocketcyber_list_agents")).toBe(true);
     expect(UNTRUSTED_CONTENT_TOOLS.has("rocketcyber_list_firewalls")).toBe(true);
+    expect(UNTRUSTED_CONTENT_TOOLS.has("rocketcyber_get_defender")).toBe(true);
+    expect(UNTRUSTED_CONTENT_TOOLS.has("rocketcyber_get_office")).toBe(true);
+  });
+
+  it.each(["rocketcyber_get_defender", "rocketcyber_get_office"])("wraps %s output", (tool) => {
+    const payload = JSON.stringify({ message: "ok", data: { hostname: "host-example-01", user: "user@example.invalid" } });
+    const wrapped = wrapUntrustedContent(tool, payload);
+    expect(wrapped.startsWith(OPEN_TAG)).toBe(true);
+    expect(wrapped).toContain(payload);
+    expect(wrapped).toContain(CLOSE_TAG);
   });
 });
 
@@ -47,8 +57,6 @@ describe("structured-only tools", () => {
     expect(wrapUntrustedContent("rocketcyber_get_event_summary", payload)).toBe(payload);
     expect(wrapUntrustedContent("rocketcyber_list_apps", payload)).toBe(payload);
     expect(wrapUntrustedContent("rocketcyber_get_account", payload)).toBe(payload);
-    expect(wrapUntrustedContent("rocketcyber_get_defender", payload)).toBe(payload);
-    expect(wrapUntrustedContent("rocketcyber_get_office", payload)).toBe(payload);
   });
 
   it("returns an unknown tool name's result unchanged too", () => {

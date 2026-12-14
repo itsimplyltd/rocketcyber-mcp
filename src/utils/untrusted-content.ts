@@ -64,20 +64,22 @@ function neutralizeCloseTag(payload: string): string {
  *  - rocketcyber_list_firewalls: hostname is the same device-set field as
  *    on agents.
  *
+ *  - rocketcyber_get_defender and rocketcyber_get_office: raw passthroughs
+ *    that can carry device hostnames and user or tenant names.
+ *
  * Deliberately excluded: rocketcyber_test_connection and
  * rocketcyber_get_event_summary (booleans/counts only); rocketcyber_get_account
  * (our own account identity, not attacker-reachable); rocketcyber_list_apps
- * (RocketCyber's own vendor-curated app catalogue); rocketcyber_get_defender
- * and rocketcyber_get_office (dominated by aggregate protection status/
- * counts - any endpoint hostname they carry is the same field already
- * marked via rocketcyber_list_agents). Marking every tool trains a reader to
- * stop noticing the marker.
+ * (RocketCyber's own vendor-curated app catalogue). Marking every tool trains
+ * a reader to stop noticing the marker.
  */
 export const UNTRUSTED_CONTENT_TOOLS: ReadonlySet<string> = new Set([
   'rocketcyber_list_incidents',
   'rocketcyber_list_events',
   'rocketcyber_list_agents',
   'rocketcyber_list_firewalls',
+  'rocketcyber_get_defender',
+  'rocketcyber_get_office',
 ]);
 
 /** ROCKETCYBER_UNTRUSTED_MARKERS=off disables marking. On (default) otherwise. */
