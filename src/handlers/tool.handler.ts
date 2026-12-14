@@ -6,7 +6,7 @@ import { TOOL_DEFINITIONS, McpTool } from './tool.definitions.js';
 export { McpTool };
 
 export interface McpToolResult {
-  content: Array<{ type: string; text: string }>;
+  content: Array<{ type: 'text'; text: string }>;
   isError?: boolean;
 }
 

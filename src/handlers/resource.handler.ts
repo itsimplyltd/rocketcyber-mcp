@@ -11,7 +11,7 @@ export interface McpResource {
 export interface McpResourceContent {
   uri: string;
   mimeType: string;
-  text?: string;
+  text: string;
 }
 
 export class RocketCyberResourceHandler {

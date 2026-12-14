@@ -51,6 +51,8 @@ jobs:
         run: npm run build
       - name: Test
         run: npm test
+      - name: Dual-era smoke test (2025 initialize flow and 2026-07-28 client see the same tools)
+        run: npm run smoke
 
   # GitHub secret scanning is a paid add-on on private repos and gitleaks-action
   # needs a licence for organisations, so the open-source binary is used, pinned

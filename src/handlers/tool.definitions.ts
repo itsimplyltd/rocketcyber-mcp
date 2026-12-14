@@ -5,7 +5,7 @@ export interface McpTool {
     readOnlyHint?: boolean;
   };
   inputSchema: {
-    type: string;
+    type: 'object';
     properties: Record<string, any>;
     required?: string[];
   };
